@@ -1,0 +1,81 @@
+name: Build Windows app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          architecture: x64
+
+      - name: Install Python packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Download VLC engine (bundled into the app)
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $ok = $false
+          foreach ($ver in @("3.0.21", "3.0.20")) {
+            try {
+              Invoke-WebRequest -Uri "https://get.videolan.org/vlc/$ver/win64/vlc-$ver-win64.zip" -OutFile vlc.zip -UseBasicParsing
+              $ok = $true
+              Write-Host "Downloaded VLC $ver"
+              break
+            } catch {
+              Write-Host "Could not download VLC $ver"
+            }
+          }
+          if (-not $ok) { throw "Could not download VLC" }
+          Expand-Archive vlc.zip -DestinationPath vlc_extract
+          $src = Get-ChildItem vlc_extract -Directory | Select-Object -First 1
+          New-Item -ItemType Directory -Force -Path vlc_bundle | Out-Null
+          Copy-Item "$($src.FullName)\libvlc.dll" vlc_bundle
+          Copy-Item "$($src.FullName)\libvlccore.dll" vlc_bundle
+          Copy-Item "$($src.FullName)\plugins" vlc_bundle\plugins -Recurse
+
+      - name: Build the app
+        run: pyinstaller --noconfirm --windowed --name ProjectorPlayer --hidden-import vlc app.py
+
+      - name: Add VLC next to the app
+        shell: pwsh
+        run: Copy-Item vlc_bundle dist\ProjectorPlayer\vlc -Recurse
+
+      - name: Self-test (checks the video engine loads)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist\ProjectorPlayer\ProjectorPlayer.exe" -ArgumentList "--selftest" -Wait -PassThru
+          Get-Content "dist\ProjectorPlayer\selftest.txt"
+          if ($p.ExitCode -ne 0) { throw "Self-test failed" }
+          Remove-Item "dist\ProjectorPlayer\selftest.txt"
+
+      - name: Add instructions and zip
+        shell: pwsh
+        run: |
+          Copy-Item README.md dist\ProjectorPlayer\READ-ME-FIRST.txt
+          Compress-Archive -Path dist\ProjectorPlayer -DestinationPath ProjectorPlayer-Windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProjectorPlayer-Windows
+          path: ProjectorPlayer-Windows.zip
+
+      - name: Publish a download link (Release)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.0.${{ github.run_number }}" ProjectorPlayer-Windows.zip --title "Projector Player build ${{ github.run_number }}" --notes "Download ProjectorPlayer-Windows.zip, unzip it, and run ProjectorPlayer.exe."

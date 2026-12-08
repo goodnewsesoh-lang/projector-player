@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+vlc_extract/
+vlc_bundle/
+vlc.zip
