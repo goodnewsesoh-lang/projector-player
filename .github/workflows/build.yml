@@ -29,19 +29,27 @@ jobs:
         run: |
           $ProgressPreference = 'SilentlyContinue'
           $ok = $false
-          foreach ($ver in @("3.0.21", "3.0.20")) {
+          $urls = @(
+            "https://download.videolan.org/pub/videolan/vlc/3.0.21/win64/vlc-3.0.21-win64.zip",
+            "https://get.videolan.org/vlc/3.0.21/win64/vlc-3.0.21-win64.zip",
+            "https://download.videolan.org/pub/videolan/vlc/3.0.20/win64/vlc-3.0.20-win64.zip"
+          )
+          foreach ($u in $urls) {
             try {
-              Invoke-WebRequest -Uri "https://get.videolan.org/vlc/$ver/win64/vlc-$ver-win64.zip" -OutFile vlc.zip -UseBasicParsing
-              $ok = $true
-              Write-Host "Downloaded VLC $ver"
-              break
+              if (Test-Path vlc.zip) { Remove-Item vlc.zip -Force }
+              Invoke-WebRequest -Uri $u -OutFile vlc.zip -UseBasicParsing
+              $size = (Get-Item vlc.zip).Length
+              Write-Host "Tried $u -> $size bytes"
+              if ($size -gt 20000000) { $ok = $true; break }
             } catch {
-              Write-Host "Could not download VLC $ver"
+              Write-Host "Could not download $u : $_"
             }
           }
           if (-not $ok) { throw "Could not download VLC" }
-          Expand-Archive vlc.zip -DestinationPath vlc_extract
+          7z x vlc.zip -ovlc_extract -y | Out-Null
           $src = Get-ChildItem vlc_extract -Directory | Select-Object -First 1
+          Write-Host "Using folder $($src.FullName)"
+          if (-not (Test-Path "$($src.FullName)\libvlc.dll")) { throw "libvlc.dll not found in download" }
           New-Item -ItemType Directory -Force -Path vlc_bundle | Out-Null
           Copy-Item "$($src.FullName)\libvlc.dll" vlc_bundle
           Copy-Item "$($src.FullName)\libvlccore.dll" vlc_bundle
