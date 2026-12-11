@@ -54,6 +54,16 @@ jobs:
           Copy-Item "$($src.FullName)\libvlccore.dll" vlc_bundle
           Copy-Item "$($src.FullName)\plugins" vlc_bundle\plugins -Recurse
 
+      - name: Remove VLC parts the app does not use
+        shell: pwsh
+        run: |
+          function Size { "{0:N0} MB" -f ((Get-ChildItem vlc_bundle -Recurse -File | Measure-Object Length -Sum).Sum / 1MB) }
+          Write-Host "Before: $(Size)"
+          foreach ($d in "gui","lua","visualization","stream_out","services_discovery","access_output","mux","control","video_splitter","keystore") {
+            Remove-Item "vlc_bundle\plugins\$d" -Recurse -Force -ErrorAction SilentlyContinue
+          }
+          Write-Host "After: $(Size)"
+
       - name: Build the app
         run: pyinstaller --noconfirm --windowed --name OverlayTest --hidden-import vlc overlay-test/overlay_test.py
 
@@ -63,6 +73,8 @@ jobs:
 
       - name: Self-test (both methods on a stand-in window)
         shell: pwsh
+        env:
+          OVERLAY_TESTDATA: ${{ github.workspace }}\overlay-test\testdata
         run: |
           $p = Start-Process -FilePath "dist\OverlayTest\OverlayTest.exe" -ArgumentList "--selftest" -PassThru
           if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "Self-test hung" }

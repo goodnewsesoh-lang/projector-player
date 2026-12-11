@@ -607,6 +607,28 @@ def selftest():
         root = tk.Tk()
         root.withdraw()
         mon = get_monitors()[0]
+        # The trimmed video engine must still decode mp4 and mkv.
+        data = os.environ.get("OVERLAY_TESTDATA", "")
+        for name in ("sample.mp4", "sample.mkv"):
+            win = tk.Toplevel(root)
+            win.geometry("320x240+0+0")
+            win.update()
+            inst = vlc.Instance("--quiet")
+            player = inst.media_player_new()
+            player.set_hwnd(win.winfo_id())
+            player.set_media(inst.media_new(os.path.join(data, name)))
+            player.play()
+            end = time.time() + 3
+            while time.time() < end:
+                root.update()
+                time.sleep(0.02)
+            size, at = player.video_get_size(), player.get_time()
+            good = size == (320, 240) and at > 500
+            passed &= good
+            lines.append("%s: size=%s time=%s %s" % (name, size, at, "OK" if good else "NOT OK"))
+            player.stop()
+            player.release()
+            win.destroy()
 
         def wait(seconds):
             end = time.time() + seconds
