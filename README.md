@@ -22,6 +22,15 @@ HOW TO USE
 5. Press STOP LIVE (or Esc), or let the video end. The projector window hides
    and EasyWorship shows again.
 
+SCRIPTURE OVER THE VIDEO (new)
+1. In EasyWorship, send a scripture live on a plain BLACK background.
+2. Pick a video, then press SEND LIVE + SCRIPTURE (F6).
+   The video plays on the projector and EasyWorship's words appear on top.
+   Change the verse in EasyWorship as normal. The words update by themselves.
+3. STOP LIVE (Esc) puts everything back as before.
+If it says "video only", EasyWorship's output window was not found: show a
+scripture in EasyWorship first, then press F6 again.
+
 Extras: Pause live / Resume live, the seek bar, Loop (video restarts by
 itself), and Volume for the live video.
 

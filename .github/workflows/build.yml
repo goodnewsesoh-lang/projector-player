@@ -2,7 +2,7 @@ name: Build Windows app
 
 on:
   push:
-    branches: [main]
+    branches: [main, overlay-in-player]
   workflow_dispatch:
 
 permissions:
@@ -55,8 +55,18 @@ jobs:
           Copy-Item "$($src.FullName)\libvlccore.dll" vlc_bundle
           Copy-Item "$($src.FullName)\plugins" vlc_bundle\plugins -Recurse
 
+      - name: Remove VLC parts the app does not use (smaller download)
+        shell: pwsh
+        run: |
+          function Size { "{0:N0} MB" -f ((Get-ChildItem vlc_bundle -Recurse -File | Measure-Object Length -Sum).Sum / 1MB) }
+          Write-Host "Before: $(Size)"
+          foreach ($d in "gui","lua","visualization","stream_out","services_discovery","access_output","mux","control","video_splitter","keystore") {
+            Remove-Item "vlc_bundle\plugins\$d" -Recurse -Force -ErrorAction SilentlyContinue
+          }
+          Write-Host "After: $(Size)"
+
       - name: Build the app
-        run: pyinstaller --noconfirm --windowed --name ProjectorPlayer --hidden-import vlc app.py
+        run: pyinstaller --noconfirm --windowed --name ProjectorPlayer --hidden-import vlc --hidden-import overlay app.py
 
       - name: Add VLC next to the app
         shell: pwsh
@@ -65,7 +75,9 @@ jobs:
       - name: Self-test (checks the video engine loads)
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath "dist\ProjectorPlayer\ProjectorPlayer.exe" -ArgumentList "--selftest" -Wait -PassThru
+          $env:PLAYER_TESTDATA = "$env:GITHUB_WORKSPACE\testdata"
+          $p = Start-Process -FilePath "dist\ProjectorPlayer\ProjectorPlayer.exe" -ArgumentList "--selftest" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "Self-test hung" }
           Get-Content "dist\ProjectorPlayer\selftest.txt"
           if ($p.ExitCode -ne 0) { throw "Self-test failed" }
           Remove-Item "dist\ProjectorPlayer\selftest.txt"
@@ -86,4 +98,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.0.${{ github.run_number }}" ProjectorPlayer-Windows.zip --title "Projector Player build ${{ github.run_number }}" --notes "Download ProjectorPlayer-Windows.zip, unzip it, and run ProjectorPlayer.exe."
+          gh release create "v1.0.${{ github.run_number }}" ProjectorPlayer-Windows.zip $(if ("${{ github.ref_name }}" -ne "main") { "--prerelease" }) --target "${{ github.sha }}" --title "Projector Player build ${{ github.run_number }}" --notes "Download ProjectorPlayer-Windows.zip, unzip it, and run ProjectorPlayer.exe."

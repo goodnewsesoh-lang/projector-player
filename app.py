@@ -7,6 +7,8 @@ A simple Windows video player for church / convention use.
   3. Press SEND LIVE: it plays full screen on the projector (extended screen).
   4. Stop, or let it end: the projector window hides again, so EasyWorship
      shows through as normal.
+  5. SEND LIVE + SCRIPTURE (F6): the same, but EasyWorship's words are copied
+     on top of the video, so the video becomes the background.
 
 The video engine is VLC (bundled next to the app), so mp4, mkv and most
 other formats work on Windows 8.1.
@@ -97,6 +99,13 @@ except Exception as exc:  # libvlc missing or wrong bitness
     VLC_ERROR = str(exc)
 
 
+try:
+    import overlay
+except Exception:  # keep the player working even if the overlay part fails to load
+    overlay = None
+    VLC_ERROR += " | overlay: " + traceback.format_exc()[-300:]
+
+
 def set_dpi_aware():
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(2)
@@ -148,6 +157,7 @@ class PlayerApp:
         self.preview_path = None
         self.live_path = None
         self.live_active = False
+        self.words = None
         self.live_started = 0.0
         self.drag_prev = False
         self.drag_live = False
@@ -171,7 +181,10 @@ class PlayerApp:
         root.update()
         self.prev.set_hwnd(self.prev_frame.winfo_id())
 
+        if overlay is not None:
+            self.words = overlay.WordsOverlay(root)
         root.bind("<F5>", lambda e: self.send_live())
+        root.bind("<F6>", lambda e: self.send_live(with_words=True))
         root.bind("<Escape>", lambda e: self.stop_live())
 
         last = self.config.get("folder")
@@ -257,6 +270,13 @@ class PlayerApp:
                                   activebackground="#9c1b19", activeforeground="white",
                                   font=("Segoe UI", 13, "bold"), height=2, command=self.stop_live)
         self.stop_btn.grid(row=0, column=1, sticky="ew")
+        self.words_btn = tk.Button(brow, text="SEND LIVE + SCRIPTURE  (F6)\nvideo behind EasyWorship words",
+                                   bg="#1a56b0", fg="white", activebackground="#134384",
+                                   activeforeground="white", font=("Segoe UI", 11, "bold"), height=2,
+                                   command=lambda: self.send_live(with_words=True))
+        self.words_btn.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+        if overlay is None:
+            self.words_btn.configure(state="disabled")
 
         lrow = ttk.Frame(right)
         lrow.grid(row=8, column=0, sticky="ew", pady=(8, 0))
@@ -375,7 +395,7 @@ class PlayerApp:
             self.prev.pause()
 
     # ---------------------------------------------------------------- live
-    def send_live(self):
+    def send_live(self, with_words=False):
         if not self.preview_path:
             messagebox.showinfo(APP_NAME, "Pick a video from the list first.")
             return
@@ -403,8 +423,28 @@ class PlayerApp:
         self.root.after(1200, self.apply_volume)
         self.root.after(200, self.root.focus_force)
         self.set_status("LIVE: " + os.path.basename(self.live_path), "#c5221f")
+        if with_words and self.words is not None:
+            self.root.after(500, self.start_words)
+
+    def start_words(self):
+        if not self.live_active:
+            return
+        try:
+            hwnd = overlay.GetAncestor(self.live_win.winfo_id(), 2)
+            ok = self.words.start(self.target_monitor(), hwnd)
+        except Exception:
+            log_error(traceback.format_exc())
+            ok = False
+        name = os.path.basename(self.live_path)
+        if ok:
+            self.set_status("LIVE + SCRIPTURE: " + name, "#c5221f")
+        else:
+            self.set_status("LIVE (video only): " + name + "  -  EasyWorship window not found. "
+                            "Show a scripture in EasyWorship, then press F6 again.", "#b06000")
 
     def stop_live(self):
+        if self.words is not None:
+            self.words.stop()
         try:
             self.live.stop()
         except Exception:
@@ -496,6 +536,8 @@ class PlayerApp:
 
     # --------------------------------------------------------------- close
     def on_close(self):
+        if self.words is not None:
+            self.words.stop()
         if self.live_active:
             if not messagebox.askyesno(APP_NAME, "A video is live. Stop it and close the app?"):
                 return
@@ -523,9 +565,16 @@ def selftest():
         version = vlc.libvlc_get_version()
         if isinstance(version, bytes):
             version = version.decode("utf-8", "replace")
+        lines = ["engine=%s dir=%s player=%s" % (version, VLC_DIR, bool(player))]
+        ok = True
+        data = os.environ.get("PLAYER_TESTDATA")
+        if data:
+            if overlay is None:
+                raise RuntimeError("overlay part did not load: " + VLC_ERROR)
+            ok = overlay.overlay_selftest(vlc, data, lines)
         with open(out, "w", encoding="utf-8") as f:
-            f.write("OK engine=%s dir=%s player=%s\n" % (version, VLC_DIR, bool(player)))
-        return 0
+            f.write(("OK\n" if ok else "FAIL\n") + "\n".join(lines) + "\n")
+        return 0 if ok else 1
     except Exception:
         with open(out, "w", encoding="utf-8") as f:
             f.write("FAIL\n" + traceback.format_exc())
@@ -534,6 +583,9 @@ def selftest():
 
 def main():
     set_dpi_aware()
+    if "--fake" in sys.argv:
+        overlay.fake_easyworship()
+        return
     if "--selftest" in sys.argv:
         sys.exit(selftest())
     root = tk.Tk()
